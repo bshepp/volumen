@@ -2,13 +2,15 @@
 
 ## Overview
 
-This project contains **four completely independent** training/inference pipelines for the Vesuvius Challenge surface detection task. They share **no code** at the Python import level. Any pipeline can be deleted without affecting the others.
+This project contains **seven completely independent** pipelines for the Vesuvius Challenge surface detection task. They share **no code** at the Python import level. Any pipeline can be deleted without affecting the others.
+
+Four are model training pipelines (V1, V2, V3, nnU-Net). Three are data/feature preprocessing pipelines (External, Spectral, FFT) that produce nnU-Net-compatible datasets.
 
 ---
 
 ## ⚠️  CRITICAL: DO NOT MIX PIPELINES
 
-- **Never** import from `src/` inside `src_v2/`, `src_v3/`, or `src_nnunet/`, or vice versa.
+- **Never** import from one pipeline directory inside another (`src/`, `src_v2/`, `src_v3/`, `src_nnunet/`, `src_external/`, `src_spectral/`, `src_fft/`).
 - **Never** load a V1 checkpoint into a V2/V3/nnU-Net model or vice versa. The architectures differ.
 - **Never** share a `DataLoader` between pipelines. V2 and V3 return 3-tuples `(image, label, skeleton)`; V1 returns 2-tuples `(image, label)`; nnU-Net manages its own data loading.
 - Outputs are saved with different filenames (`best_model.pth`, `best_model_v2.pth`, `best_model_v3.pth`, nnU-Net's `checkpoint_final.pth`) to avoid accidental overwrites.
@@ -136,10 +138,11 @@ The legacy functions (`remove_bridges`, `fill_small_holes`, `spacing_validation`
 |---------|------|-------------|-----------|------------|-------|
 | V5 | Feb 28 | Original postproc, TTA=True | 0.390 | 0.409 | First scored submission |
 | V6–V9 | Feb 28–Mar 1 | 1st-place postproc, cuda/amp variants | — | — | Failed (timeouts/errors) |
-| **V10** | **Mar 2** | **1st-place postproc + tuned settings** | **0.405** | **0.426** | **Best submission** |
-| V11–V12 | Mar 2–3 | Latest iterations | — | — | Pending/failed |
+| V10 | Mar 2 | 1st-place postproc + tuned settings | 0.405 | 0.426 | Previous best |
+| V11 | Mar 2 | Latest iteration | — | — | Not scored |
+| **V12** | **Mar 3** | **Latest iteration** | **0.433** | **0.449** | **Best submission** |
 
-Best submission: **0.405 public / 0.426 private** (V10), up from 0.390/0.409 (V5). 11 total submissions, 2 scored. 1st-place post-processing added +0.017 on private LB. Private score consistently higher than public — good generalization.
+Best submission: **0.433 public / 0.449 private** (V12), up from 0.405/0.426 (V10) and 0.390/0.409 (V5). 11 total submissions, 3 scored. 1st-place post-processing added +0.017 on private LB (V5→V10). Private score consistently higher than public — good generalization.
 
 ### Status
 
@@ -269,7 +272,7 @@ Our initial plan: Train for **200 epochs** at default auto-configured settings. 
 
 ### Status
 
-**Active — training in progress.** Pipeline code is complete. Training running on Hugging Face Jobs (A10G GPU, 200 epochs). Model will be uploaded to `huggingface.co/bshepp/vesuvius-nnunet` on completion.
+**Active — 200 epochs trained.** PlainConvUNet 3d_fullres, 128³ patches, batch size 2, SGD + Dice+CE loss with deep supervision. Best EMA pseudo Dice: 0.4676 at epoch 194. Trained on AWS g5.xlarge (A10G). Checkpoints: `outputs_aws/nnunet/fold_all/checkpoint_best.pth` (238 MB), `checkpoint_final.pth` (238 MB). Model hosted on Kaggle Models (`briansheppard/vesuvius-nnunet`) and HuggingFace (`bshepp/vesuvius-nnunet-model`).
 
 ### References
 
@@ -279,11 +282,159 @@ Our initial plan: Train for **200 epochs** at default auto-configured settings. 
 
 ---
 
+## Pipeline External Data — `src_external/`
+
+| Component | File | Description |
+|-----------|------|-------------|
+| Download | `src_external/download.py` | Download fragment data from `s3://vesuvius-challenge-open-data/` |
+| Auto-label | `src_external/auto_label.py` | Generate 3-class surface labels from CT volumes (Otsu + erosion) |
+| Convert | `src_external/convert_dataset.py` | Create `Dataset012_VesuviusExtended` combining Kaggle + fragment data |
+| Deps | `src_external/requirements.txt` | boto3, nnunetv2, scikit-image, etc. |
+
+### Purpose
+
+Train on additional scroll data beyond the competition dataset: fragments 1–6 (DLS, 3.24 µm resolution) and the campfire proxy scroll. These have exposed papyrus surfaces that can be auto-labeled using intensity thresholding and morphological erosion, providing supervised training data without manual annotation.
+
+### How to use
+
+```bash
+# 1. Download fragments
+python -m src_external.download --output-dir /path/to/fragments --fragments 1,2,3,4,5,6
+
+# 2. Generate surface labels
+python -m src_external.auto_label --input-dir /path/to/fragments --output-dir /path/to/labels
+
+# 3. Create nnU-Net dataset (mixed resolutions)
+python -m src_external.convert_dataset \
+    --kaggle-dir /path/to/kaggle_data \
+    --fragment-dir /path/to/fragments \
+    --output-dir /path/to/nnUNet_raw/Dataset012_VesuviusExtended
+
+# 4. Train nnU-Net on extended dataset
+nnUNetv2_plan_and_preprocess -d 012 --verify_dataset_integrity
+nnUNetv2_train 012 3d_fullres all -tr nnUNetTrainer_200epochs --npz
+```
+
+### Auto-labeling method
+
+Uses Otsu thresholding to segment papyrus from background, then morphological erosion (default 3 voxels) to extract the surface shell. Labels: background=0, surface=1, interior=2. Handles mixed resolutions via per-sample spacing JSONs.
+
+### Status
+
+**New.** Data pipeline ready. No training performed yet.
+
+---
+
+## Pipeline Spectral — `src_spectral/`
+
+| Component | File | Description |
+|-----------|------|-------------|
+| Download | `src_spectral/download.py` | Download multi-energy CT scans from S3 |
+| Register | `src_spectral/register.py` | Rigid/affine registration for unaligned multi-energy volumes (SimpleITK) |
+| Stack | `src_spectral/stack_channels.py` | Stack multi-energy volumes as separate nnU-Net input channels |
+| Convert | `src_spectral/convert_dataset.py` | Create `Dataset013_VesuviusSpectral` with multi-channel input |
+| Deps | `src_spectral/requirements.txt` | SimpleITK, boto3, nnunetv2, etc. |
+
+### Purpose
+
+Multi-energy CT exploits the fact that different X-ray energies produce different contrast between materials. Carbon ink and carbonized papyrus may have distinct energy-dependent absorption profiles. Fragment 6 has scans at 53, 70, 88 keV — stacking these as separate nnU-Net input channels lets the model learn energy-dependent features.
+
+### How to use
+
+```bash
+# 1. Download multi-energy scans
+python -m src_spectral.download --output-dir /path/to/spectral --fragments 5,6
+
+# 2. Register volumes (fragments 1-4 only; 5-6 are pre-aligned)
+python -m src_spectral.register --reference 88keV.tif --moving 54keV.tif --output registered.tif
+
+# 3. Stack channels
+python -m src_spectral.stack_channels --input-dir /path/to/energies --output-dir /path/to/stacked --case-id fragment_006
+
+# 4. Create nnU-Net multi-channel dataset
+python -m src_spectral.convert_dataset \
+    --stacked-dir /path/to/stacked \
+    --labels-dir /path/to/labels \
+    --output-dir /path/to/nnUNet_raw/Dataset013_VesuviusSpectral
+
+# 5. Train (nnU-Net auto-configures for multi-channel input)
+nnUNetv2_plan_and_preprocess -d 013 --verify_dataset_integrity
+nnUNetv2_train 013 3d_fullres all -tr nnUNetTrainer_200epochs --npz
+```
+
+### nnU-Net multi-channel support
+
+nnU-Net v2 natively handles multi-channel input. Each channel is a separate file: `{case_id}_0000.tif` (53keV), `{case_id}_0001.tif` (70keV), `{case_id}_0002.tif` (88keV). The `dataset.json` specifies channel names. No architecture changes needed.
+
+### Status
+
+**New.** Data pipeline ready. No training performed yet. Fragments 5–6 are pre-aligned; fragments 1–4 require registration.
+
+---
+
+## Pipeline FFT Features — `src_fft/`
+
+| Component | File | Description |
+|-----------|------|-------------|
+| Analysis | `src_fft/fft_analysis.py` | Core FFT: power spectrum, radial average, peak detection |
+| Fiber filter | `src_fft/fiber_filter.py` | Papyrus fiber frequency characterization and notch filtering |
+| Kerning | `src_fft/kerning.py` | Letter spacing periodicity detection (experimental) |
+| Feature ext. | `src_fft/feature_extractor.py` | Full pipeline: fiber residual + kerning + gradient → feature volume |
+| Convert | `src_fft/convert_dataset.py` | Create `Dataset014_VesuviusFFT` with raw CT + FFT feature channels |
+| Deps | `src_fft/requirements.txt` | scipy, scikit-image, nnunetv2, matplotlib |
+
+### Purpose
+
+Spectral analysis of CT volumes to extract features that complement raw intensity. Two main techniques:
+
+1. **Fiber notch filtering** — Papyrus has directional plant fiber structure with characteristic frequencies. Identifying and removing these frequencies isolates the residual signal (potentially ink).
+2. **Kerning detection** (experimental) — Ancient Greek text has semi-regular letter spacing (~2–4 mm). Spectral energy in this band may indicate text-bearing regions.
+
+All FFT operations produce volumetric outputs stackable as nnU-Net input channels.
+
+### How to use
+
+```bash
+# 1. Analyze a volume's frequency content
+python -m src_fft.fft_analysis --input volume.tif --output-dir /path/to/analysis
+
+# 2. Characterize and remove fiber frequencies
+python -m src_fft.fiber_filter --input volume.tif --output residual.tif --visualize
+
+# 3. Generate kerning heatmap (experimental)
+python -m src_fft.kerning --input volume.tif --output heatmap.tif --spacing-um 7.91
+
+# 4. Extract all FFT features
+python -m src_fft.feature_extractor --input volume.tif --output-dir /path/to/features
+
+# 5. Create nnU-Net dataset with FFT channels
+python -m src_fft.convert_dataset \
+    --raw-dir /path/to/raw_volumes \
+    --features-dir /path/to/features \
+    --labels-dir /path/to/labels \
+    --output-dir /path/to/nnUNet_raw/Dataset014_VesuviusFFT
+```
+
+### Channel layout
+
+| Channel | Content | Source |
+|---------|---------|--------|
+| 0 | Raw CT | Original volume |
+| 1 | Fiber residual | `fiber_filter.py` (volume minus fiber texture) |
+| 2 | Kerning heatmap | `kerning.py` (spectral energy in 2–4 mm band) |
+| 3 | Residual gradient | Gradient magnitude of channel 1 |
+
+### Status
+
+**New.** Feature pipeline ready. No training performed yet. Kerning detection is experimental and requires validation against known text regions.
+
+---
+
 ## File duplication is intentional
 
-`src_v2/`, `src_v3/`, and `src_nnunet/` each have their own copies of shared code (e.g., post-processing). This is **by design**: it ensures complete isolation. Modify one pipeline without risk of breaking another.
+`src_v2/`, `src_v3/`, `src_nnunet/`, `src_external/`, `src_spectral/`, and `src_fft/` each have their own copies of shared code where needed. This is **by design**: it ensures complete isolation. Modify one pipeline without risk of breaking another.
 
-**Note:** V2's `postprocess.py` has diverged from V1's — it implements the 1st place post-processing pipeline. V1 and V3 retain the original post-processing (CC filtering, bridge removal, hole filling, spacing validation). The nnU-Net pipeline's `predict.py` inlines the same 1st place post-processing code.
+**Note:** V2's `postprocess.py` has diverged from V1's — it implements the 1st place post-processing pipeline. V1 and V3 retain the original post-processing (CC filtering, bridge removal, hole filling, spacing validation). The nnU-Net pipeline's `predict.py` inlines the same 1st place post-processing code. The new data/feature pipelines (`src_external/`, `src_spectral/`, `src_fft/`) are preprocessors — they produce nnU-Net-formatted datasets but do not define their own models.
 
 ---
 
@@ -310,4 +461,8 @@ V2 checkpoints include `"pipeline": "v2"`; V3 includes `"pipeline": "v3"`. V1 ch
 
 ## Dependencies
 
-All pipelines require the packages listed in `requirements.txt`. V2 and V3 additionally require `scikit-image` (for `skimage.morphology.skeletonize`). The nnU-Net pipeline has its own `src_nnunet/requirements.txt` which includes `nnunetv2`.
+All model pipelines require the packages listed in `requirements.txt`. V2 and V3 additionally require `scikit-image` (for `skimage.morphology.skeletonize`). Each pipeline has its own `requirements.txt`:
+- `src_nnunet/requirements.txt` — includes `nnunetv2`
+- `src_external/requirements.txt` — includes `boto3`, `nnunetv2`, `scikit-image`
+- `src_spectral/requirements.txt` — includes `boto3`, `SimpleITK`, `nnunetv2`
+- `src_fft/requirements.txt` — includes `scipy`, `scikit-image`, `nnunetv2`, `matplotlib`

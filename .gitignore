@@ -15,6 +15,7 @@ build/
 # Data (large)
 vesuvius-challenge-surface-detection/
 vesuvius-challenge-surface-detection.zip
+data/
 
 # Training outputs
 outputs_aws/
@@ -22,6 +23,7 @@ outputs_local/
 
 # Reference pages (use Kaggle links instead)
 other_teams_work/
+docs/writeups/repos/
 
 # AWS SSM output (may contain instance details)
 aws/ssm-*.json

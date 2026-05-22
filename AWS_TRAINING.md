@@ -156,16 +156,66 @@ USE_POSTPROCESS = True # 1st place post-processing pipeline
 |---------|------|-------------|-----------|------------|-------|
 | V5 | Feb 28 | Original postproc, TTA=True | 0.390 | 0.409 | First scored submission |
 | V6–V9 | Feb 28–Mar 1 | 1st-place postproc, cuda/amp variants | — | — | Failed (timeouts/errors) |
-| **V10** | **Mar 2** | **1st-place postproc + tuned settings** | **0.405** | **0.426** | **Best submission** |
-| V11–V12 | Mar 2–3 | Latest iterations | — | — | Pending/failed |
+| V10 | Mar 2 | 1st-place postproc + tuned settings | 0.405 | 0.426 | Previous best |
+| V11 | Mar 2 | Latest iteration | — | — | Not scored |
+| **V12** | **Mar 3** | **Latest iteration** | **0.433** | **0.449** | **Best submission** |
 
-Best submission: **0.405 public / 0.426 private** (V10), up from 0.390/0.409 (V5). 11 total submissions, 2 scored.
+Best submission: **0.433 public / 0.449 private** (V12), up from 0.405/0.426 (V10) and 0.390/0.409 (V5). 11 total submissions, 3 scored.
 
 ### Lessons learned
 
 - **Patch size matters for GPU memory**: `PATCH_SIZE=128` OOMs on Kaggle's T4 (15GB). `PATCH_SIZE=64` with `STRIDE=32` fits comfortably and runs at ~30 min/volume.
 - **CPU inference is too slow**: The hidden test set has many volumes; CPU inference exceeds the 9-hour time limit.
 - **`imagecodecs` must be pre-installed**: Kaggle submission kernels have no internet access. Use the Dependency Manager, not `pip install`.
+
+## nnU-Net Training on AWS
+
+The nnU-Net pipeline runs on a g5.xlarge (A10G 24GB) spot instance. Data is already on S3 from prior training runs — no upload needed.
+
+### Launch
+
+```powershell
+# 1. Upload code (includes src_nnunet/)
+.\aws\upload-code-to-s3.ps1
+
+# 2. Launch spot instance
+.\aws\launch-spot-nnunet.ps1
+```
+
+The instance automatically:
+1. Syncs data + code from S3
+2. Installs `nnunetv2`
+3. Converts data to nnU-Net format (symlinks)
+4. Runs `nnUNetv2_plan_and_preprocess`
+5. Trains for 200 epochs with periodic S3 checkpoint uploads (every 30 min)
+6. Uploads final model to `s3://vesuvius-challenge-training-290318/outputs_nnunet/`
+7. Auto-shuts down 5 minutes after training completes
+
+### Estimated cost
+
+| Instance | GPU | Spot $/hr | Est. Training Time | Est. Total |
+|----------|-----|-----------|--------------------|------------|
+| g5.xlarge | A10G 24GB | ~$0.42 | ~10-12 hrs | **~$4-5** |
+
+### Monitoring
+
+```bash
+# SSH in to check progress
+ssh -i ~/.ssh/3body-compute.pem ubuntu@<IP>
+tail -f /home/ubuntu/vesuvius/nnunet_training.log
+
+# Or check setup log
+sudo cat /var/log/vesuvius-setup.log
+```
+
+### Files
+
+- `aws/launch-spot-nnunet.ps1` — Launch script (AMI: `ami-0016081b488c7376d`, PyTorch 2.7 DL AMI)
+- `aws/user-data-nnunet.sh` — Bootstrap script (data sync, conversion, preprocessing, training, upload)
+- `src_nnunet/convert_dataset.py` — Data format conversion
+- `src_nnunet/README.md` — Full nnU-Net pipeline documentation
+
+---
 
 ## Local Validation Results (5 epochs, reduced model)
 

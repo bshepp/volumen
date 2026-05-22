@@ -71,11 +71,11 @@ V2 is the best-performing custom pipeline. V3 training paused due to NaN diverge
 | V7 | Mar 1 | V2 + cuda, amp=True | — | — |
 | V8 | Mar 1 | V2 + 1st-place post-processing | — | — |
 | V9 | Mar 1 | V2 + latest | — | — |
-| **V10** | **Mar 2** | **V2 + 1st-place postproc + tuned settings** | **0.405** | **0.426** |
+| V10 | Mar 2 | V2 + 1st-place postproc + tuned settings | 0.405 | 0.426 |
 | V11 | Mar 2 | Latest iteration | — | — |
-| V12 | Mar 3 | Latest iteration | — | — |
+| **V12** | **Mar 3** | **Latest iteration** | **0.433** | **0.449** |
 
-Best submission: **0.405 public / 0.426 private** (V10, ~1240th on private LB), up from 0.390/0.409 (V5). 11 total submissions, 2 scored. The 1st-place post-processing added +0.017 on private LB. The model scored *higher* on the unseen 80% private data than on the 20% public test in both scored runs, indicating strong generalization.
+Best submission: **0.433 public / 0.449 private** (V12), up from 0.405/0.426 (V10) and 0.390/0.409 (V5). 11 total submissions, 3 scored. The 1st-place post-processing added +0.017 on private LB (V5→V10). The model scored *higher* on the unseen 80% private data than on the 20% public test in all three scored runs, indicating strong generalization.
 
 ## Competition Metric
 
