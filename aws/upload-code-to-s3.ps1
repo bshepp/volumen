@@ -20,8 +20,14 @@ aws s3 sync src/ "s3://$Bucket/$CodePrefix/src/" --delete --exclude "__pycache__
 aws s3 sync src_v2/ "s3://$Bucket/$CodePrefix/src_v2/" --delete --exclude "__pycache__/*" --exclude "*.pyc"
 # Sync src_v3/ (Pipeline V3 - multi-scale fusion)
 aws s3 sync src_v3/ "s3://$Bucket/$CodePrefix/src_v3/" --delete --exclude "__pycache__/*" --exclude "*.pyc"
+# Sync src_nnunet/ (Pipeline nnU-Net)
+aws s3 sync src_nnunet/ "s3://$Bucket/$CodePrefix/src_nnunet/" --delete --exclude "__pycache__/*" --exclude "*.pyc"
+# Sync src_external/ (External Data pipeline)
+aws s3 sync src_external/ "s3://$Bucket/$CodePrefix/src_external/" --delete --exclude "__pycache__/*" --exclude "*.pyc"
 # requirements.txt (includes scikit-image for V2/V3)
 aws s3 cp requirements.txt "s3://$Bucket/$CodePrefix/requirements.txt"
+# External pipeline requirements
+aws s3 cp src_external/requirements.txt "s3://$Bucket/$CodePrefix/src_external/requirements.txt"
 # aws/*.sh so instance can run post-run script after V1 completes
 aws s3 sync aws/ "s3://$Bucket/$CodePrefix/aws/" --exclude "*.json" --exclude "*.ps1" --exclude "*.md"
 
