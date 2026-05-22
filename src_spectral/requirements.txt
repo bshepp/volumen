@@ -1,0 +1,9 @@
+torch>=2.0
+numpy
+scipy
+tifffile
+imagecodecs
+scikit-image>=0.20
+nnunetv2
+boto3
+SimpleITK
