@@ -7,7 +7,7 @@ REPO_ID = "bshepp/vesuvius-nnunet-model"
 BASE_DIR = Path(r"f:\kaggle\vesuvius_challenge\outputs_aws\nnunet")
 
 MODEL_CARD = """---
-license: mit
+license: cc-by-nc-4.0
 tags:
   - nnunet
   - 3d-segmentation
@@ -182,7 +182,8 @@ If you use this model, please cite nnU-Net:
 
 ## License
 
-MIT
+[CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), matching the licence of the Vesuvius Challenge
+Surface Detection competition data the weights were trained on.
 
 ## Author
 
